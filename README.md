@@ -5,6 +5,9 @@ A minimal API that imports recipes from web pages, images, and PDFs.
 ## Features
 
 - Scrape recipe pages with AngleSharp: `GET /?url=<recipe-page>`
+- Per-serving nutrition (`nutrition`: `calories`, `protein`, `carbs`, `fat`) read from the page's
+  schema.org Recipe JSON-LD when it publishes all four values; `null` otherwise, and always `null`
+  for image and PDF imports
 - OCR photographed recipes with Tesseract: `POST /import/images`
 - Import all recipes from a text-based cookbook PDF: `POST /import/pdf/bulk`
 - Swagger UI, CORS, health checks, caching, and resilient outbound HTTP

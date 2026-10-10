@@ -18,7 +18,8 @@ public record RecipeResponse(
     [property: JsonPropertyName("collections")] IReadOnlyList<IdTitleResponse>? Collections,
     [property: JsonPropertyName("tags")] IReadOnlyList<IdTitleResponse>? Tags,
     [property: JsonPropertyName("total_time")] int? TotalTime,
-    [property: JsonPropertyName("is_public")] bool? IsPublic)
+    [property: JsonPropertyName("is_public")] bool? IsPublic,
+    [property: JsonPropertyName("nutrition")] NutritionResponse? Nutrition)
 {
     public static RecipeResponse FromDomain(Recipe recipe) => new(
         recipe.Title,
@@ -33,5 +34,6 @@ public record RecipeResponse(
         recipe.Collections?.Select(IdTitleResponse.FromDomain).ToList(),
         recipe.Tags?.Select(IdTitleResponse.FromDomain).ToList(),
         recipe.TotalTime,
-        recipe.IsPublic);
+        recipe.IsPublic,
+        recipe.Nutrition is null ? null : NutritionResponse.FromDomain(recipe.Nutrition));
 }

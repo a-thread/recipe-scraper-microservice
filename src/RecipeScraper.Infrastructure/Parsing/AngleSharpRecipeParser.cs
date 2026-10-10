@@ -33,6 +33,7 @@ public sealed partial class AngleSharpRecipeParser : IRecipeParser
             Ingredients = GetIngredients(document),
             Steps = GetItems(document, StepSelectors, StripHtml),
             OriginalRecipeUrl = url,
+            Nutrition = JsonLdNutritionParser.Parse(document),
         };
     }
 

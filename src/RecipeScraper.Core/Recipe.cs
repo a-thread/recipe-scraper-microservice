@@ -20,6 +20,10 @@ public record Recipe
     public IReadOnlyList<IdTitle>? Collections { get; init; }
     public IReadOnlyList<IdTitle>? Tags { get; init; }
 
+    /// <summary>Per-serving nutrition when the page publishes it as schema.org structured data;
+    /// null when it is absent or incomplete (all four values are required).</summary>
+    public NutritionInfo? Nutrition { get; init; }
+
     // Set by the frontend, never populated by the scraper itself.
     public int? TotalTime { get; init; }
     public bool? IsPublic { get; init; }
