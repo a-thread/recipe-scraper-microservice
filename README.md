@@ -10,7 +10,7 @@ A minimal API that imports recipes from web pages, images, and PDFs.
   for image and PDF imports
 - OCR photographed recipes with Tesseract: `POST /import/images`
 - Import all recipes from a text-based cookbook PDF: `POST /import/pdf/bulk`
-- Shared-secret API key, rate limiting, and protection against server-side request forgery
+- API key or Supabase user authentication, rate limiting, and protection against server-side request forgery
 - Swagger UI, CORS, health checks, caching, and resilient outbound HTTP
 
 The solution uses three layers:
@@ -28,32 +28,41 @@ domain models to response DTOs. Tests make no calls to the internet.
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
-API_KEY=local-dev-key dotnet run --project src/RecipeScraper.Presentation
+dotnet run --project src/RecipeScraper.Presentation
 ```
 
-In PowerShell: `$env:API_KEY = "local-dev-key"` first. Open `/swagger` (use **Authorize** to enter
-the key), or try:
+Open `/swagger`, or try:
 
 ```bash
-curl -G http://localhost:5004/ -H "X-Api-Key: local-dev-key" \
+curl -G http://localhost:5004/ \
   --data-urlencode "url=https://example.com/some-recipe"
 ```
 
 ## Access and configuration
 
-`GET /` and both `POST /import/*` endpoints require the shared secret in an `X-Api-Key` header.
-`/healthz` and `/swagger` are open. Settings are environment variables:
+Authentication is **off unless `REQUIRE_AUTH=true`**. When on, `GET /` and both `POST /import/*`
+endpoints accept either of:
+
+- `X-Api-Key: <API_KEY>`, for a server calling the service. Keep it out of browser and app bundles,
+  where anyone can read it.
+- `Authorization: Bearer <token>`, the access token of a user signed in to the `SUPABASE_URL`
+  project. The token is verified against the project's published signing keys, so no Supabase secret
+  is needed. Anonymous sign-ins are refused. Anyone who can create an account in the project can get
+  such a token, so it identifies a caller but says nothing about what they have paid for.
+
+`/healthz` and `/swagger` are always open. Settings are environment variables:
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `API_KEY` | none | The shared secret. Without it, the protected endpoints answer `503`. |
-| `ALLOW_ANONYMOUS` | `false` | `true` turns the key check off, even if `API_KEY` is set. |
-| `RATE_LIMIT_PER_MINUTE` | `60` | Requests per minute across all callers, then `429`. |
+| `REQUIRE_AUTH` | `false` | `true` refuses callers without a valid key or token (`401`). |
+| `API_KEY` | none | The server secret, for example `openssl rand -base64 32`. Never commit it. |
+| `SUPABASE_URL` | none | `https://<ref>.supabase.co`, whose signed-in users are admitted. |
+| `RATE_LIMIT_PER_MINUTE` | `60` | Requests per minute for each user, and for the API key as a whole, then `429`. |
 
-Generate a long random key (for example `openssl rand -base64 32`) and keep it out of the
-repository. Call the service from a server: a key shipped in a browser or app bundle is public.
+With `REQUIRE_AUTH=true` and neither `API_KEY` nor `SUPABASE_URL` set, the protected endpoints answer
+`503`. While it is off, all callers share one rate-limit window.
 
-CORS allows any origin. Access is decided by the key, and no cookies are involved.
+CORS allows any origin. Access is decided by these headers, and no cookies are involved.
 
 ### Fetching user-supplied URLs
 
@@ -67,7 +76,7 @@ Accepts up to six JPEG, PNG, or WebP images, with a 10 MB limit per image. Tesse
 `PATH`, or configured with `Ocr:TesseractExecutable`.
 
 ```bash
-curl -X POST http://localhost:5004/import/images -H "X-Api-Key: local-dev-key" \
+curl -X POST http://localhost:5004/import/images \
   -F "images=@page1.jpg" -F "images=@page2.jpg"
 ```
 
@@ -80,7 +89,7 @@ Accepts a text-based PDF up to 20 MB and returns every recipe it finds. The pars
 Scanned PDFs require the image endpoint instead.
 
 ```bash
-curl -X POST http://localhost:5004/import/pdf/bulk -H "X-Api-Key: local-dev-key" \
+curl -X POST http://localhost:5004/import/pdf/bulk \
   -F "file=@cookbook.pdf;type=application/pdf"
 ```
 
@@ -89,10 +98,10 @@ curl -X POST http://localhost:5004/import/pdf/bulk -H "X-Api-Key: local-dev-key"
 ```bash
 dotnet test
 docker build -t recipe-scraper-api .
-docker run -p 8080:8080 -e API_KEY=local-dev-key recipe-scraper-api
+docker run -p 8080:8080 recipe-scraper-api
 ```
 
 ## Known limitations
 
 - The cache is local to each application instance.
-- One shared key and one rate-limit window for all callers; the window is per application instance.
+- One shared API key; rate-limit windows are kept per application instance.

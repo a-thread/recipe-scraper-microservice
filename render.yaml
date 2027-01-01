@@ -9,6 +9,10 @@ services:
     autoDeploy: true
     healthCheckPath: /healthz
     envVars:
-      # Set the value in the Render dashboard; never commit it.
+      # Set these in the Render dashboard. See "Access and configuration" in the README.
+      - key: REQUIRE_AUTH
+        sync: false
       - key: API_KEY
+        sync: false
+      - key: SUPABASE_URL
         sync: false
