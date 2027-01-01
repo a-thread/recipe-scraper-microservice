@@ -8,3 +8,11 @@ services:
     branch: main
     autoDeploy: true
     healthCheckPath: /healthz
+    envVars:
+      # Set these in the Render dashboard. See "Access and configuration" in the README.
+      - key: REQUIRE_AUTH
+        sync: false
+      - key: API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false

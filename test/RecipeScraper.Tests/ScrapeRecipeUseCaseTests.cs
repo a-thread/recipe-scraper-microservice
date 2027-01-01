@@ -83,7 +83,7 @@ public class ScrapeRecipeUseCaseTests
         var result = await useCase.ExecuteAsync("https://example.com/recipe", CancellationToken.None);
 
         var failed = Assert.IsType<ScrapeRecipeResult.FetchFailed>(result);
-        Assert.Equal("boom", failed.Reason);
+        Assert.Equal(ScrapeRecipeUseCase.FetchFailedReason, failed.Reason);
     }
 
     [Fact]

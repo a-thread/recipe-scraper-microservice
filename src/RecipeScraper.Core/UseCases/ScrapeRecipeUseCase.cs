@@ -5,6 +5,8 @@ namespace RecipeScraper.Core.UseCases;
 
 public sealed class ScrapeRecipeUseCase(IRecipeHtmlFetcher fetcher, IRecipeParser parser, IRecipeCache cache)
 {
+    public const string FetchFailedReason = "Could not get a recipe from that url";
+
     public async Task<ScrapeRecipeResult> ExecuteAsync(string? rawUrl, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(rawUrl)) return new ScrapeRecipeResult.InvalidUrl("Missing ?url=");
@@ -25,9 +27,10 @@ public sealed class ScrapeRecipeUseCase(IRecipeHtmlFetcher fetcher, IRecipeParse
             await cache.SetAsync(cacheKey, recipe, TimeSpan.FromDays(1), cancellationToken);
             return new ScrapeRecipeResult.Success(recipe);
         }
-        catch (Exception err)
+        catch (Exception)
         {
-            return new ScrapeRecipeResult.FetchFailed(err.Message);
+            // The exception text can name internal hosts and addresses, so it isn't passed on.
+            return new ScrapeRecipeResult.FetchFailed(FetchFailedReason);
         }
     }
 }

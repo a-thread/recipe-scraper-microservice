@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi;
 using RecipeScraper.Presentation.Contracts;
@@ -5,6 +6,7 @@ using RecipeScraper.Core;
 using RecipeScraper.Core.UseCases;
 using RecipeScraper.Infrastructure;
 using RecipeScraper.Infrastructure.Ocr;
+using RecipeScraper.Presentation.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,8 +15,22 @@ builder.Services.AddRecipeScraperInfrastructure(builder.Configuration);
 
 builder.Services.AddCors(options =>
 {
-    // This is a public, read-only scraping endpoint with no credentials or user-specific data involved.
+    // Access is controlled by request headers, not by origin: no cookies or other ambient credentials exist.
     options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+});
+
+builder.Services.AddSupabaseTokens(builder.Configuration);
+
+// One window per caller, so one user can't use up another's. Client addresses aren't used: behind a
+// hosting proxy they aren't dependable.
+const string RateLimitPolicy = "api";
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    var limit = builder.Configuration.GetValue("RATE_LIMIT_PER_MINUTE", 60);
+    options.AddPolicy(RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+        AccessGate.CallerOf(context),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) }));
 });
 
 builder.Services.AddHealthChecks();
@@ -27,6 +43,27 @@ builder.Services.AddSwaggerGen(options =>
         Title = "Recipe Scraper API",
         Version = "v1",
         Description = "Scrapes structured recipe data (title, ingredients, steps, timings) out of a recipe web page.",
+    });
+    options.AddSecurityDefinition(AccessGate.HeaderName, new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Name = AccessGate.HeaderName,
+    });
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+    });
+    // Either one is enough.
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference(AccessGate.HeaderName, document)] = [],
+    });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = [],
     });
 });
 
@@ -51,6 +88,9 @@ using (var startupScope = app.Services.CreateScope())
 }
 
 app.UseCors();
+// Before the rate limiter, which counts per caller and shouldn't count refused requests.
+app.UseAccessGate();
+app.UseRateLimiter();
 
 app.UseSwagger();
 app.UseSwaggerUI(options =>
@@ -68,7 +108,8 @@ app.MapGet("/", async (string? url, HttpContext context, ScrapeRecipeUseCase use
     switch (result)
     {
         case ScrapeRecipeResult.Success success:
-            context.Response.Headers["Cache-Control"] = "s-maxage=86400";
+            // Private: a shared cache would serve the result to callers without credentials.
+            context.Response.Headers["Cache-Control"] = "private, max-age=86400";
             return Results.Json(RecipeResponse.FromDomain(success.Recipe));
         case ScrapeRecipeResult.InvalidUrl invalid:
             return Results.Text(invalid.Reason, statusCode: StatusCodes.Status400BadRequest);
@@ -79,6 +120,8 @@ app.MapGet("/", async (string? url, HttpContext context, ScrapeRecipeUseCase use
     }
 })
 .WithName("ScrapeRecipe")
+.WithMetadata(new RequiresCaller())
+.RequireRateLimiting(RateLimitPolicy)
 .WithSummary("Scrape a recipe from a web page URL")
 .WithDescription("Fetches the page at ?url=, parses it for recipe data, and returns it as JSON. Rejects non-http(s) " +
     "and internal/private-network targets.")
@@ -93,7 +136,7 @@ app.MapPost("/import/images", async (
 {
     // Read the form manually rather than binding an `IFormFileCollection` parameter — that binding is
     // what makes ASP.NET Core auto-attach an antiforgery requirement (a same-origin-cookie-session
-    // protection this stateless, no-auth, AllowAnyOrigin API has no use for, per the CORS comment above).
+    // protection this stateless, header-authenticated API has no use for, per the CORS comment above).
     // Reading it this way sidesteps the inference instead of disabling the protection outright.
     var form = await request.ReadFormAsync(cancellationToken);
     var images = form.Files;
@@ -122,6 +165,8 @@ app.MapPost("/import/images", async (
     }
 })
 .WithName("ImportRecipeFromImages")
+.WithMetadata(new RequiresCaller())
+.RequireRateLimiting(RateLimitPolicy)
 .WithSummary("Extract a recipe from one or more photographed/scanned recipe-page images")
 .WithDescription("Accepts multipart/form-data with one or more files under the \"images\" field — photos or " +
     "scans of a recipe (e.g. cookbook pages) — and uses self-hosted OCR (Tesseract) plus heuristic text " +
@@ -165,6 +210,8 @@ app.MapPost("/import/pdf/bulk", async (
     }
 })
 .WithName("ImportRecipesFromPdf")
+.WithMetadata(new RequiresCaller())
+.RequireRateLimiting(RateLimitPolicy)
 .WithSummary("Bulk-extract every recipe from a born-digital cookbook PDF")
 .WithDescription("Accepts multipart/form-data with a single PDF file and returns an array of every " +
     "recipe found in it. Reads the PDF's real text layer (no OCR involved) and reconstructs each " +
