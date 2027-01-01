@@ -8,3 +8,7 @@ services:
     branch: main
     autoDeploy: true
     healthCheckPath: /healthz
+    envVars:
+      # Set the value in the Render dashboard; never commit it.
+      - key: API_KEY
+        sync: false
